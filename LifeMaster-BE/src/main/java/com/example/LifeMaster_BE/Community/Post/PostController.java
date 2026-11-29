@@ -68,8 +68,7 @@ public class PostController {
         postService.deletePost(postId, user.getId());
     }
 
-    // 인기글 조회 (Redis에서 가져오기)
-    @Operation(summary = "인기 게시글 조회", description = "Redis에서 인기 게시글 목록을 가져옵니다.")
+    @Operation(summary = "인기 게시글 조회", description = "조회수가 높은 게시글을 최대 2개 가져옵니다.")
     @GetMapping("/popular")
     public ResponseEntity<List<AllPostsDto>> getPopularPosts(@AuthenticationPrincipal CustomUserDetails user) {
         List<AllPostsDto> popularPosts = postService.getPopularPosts(user.getId());
