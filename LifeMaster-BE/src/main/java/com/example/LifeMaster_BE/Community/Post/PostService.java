@@ -12,31 +12,23 @@ import com.example.LifeMaster_BE.UserManager.Member.MemberEntity;
 import com.example.LifeMaster_BE.UserManager.Member.MemberRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service
 @Transactional
 @RequiredArgsConstructor
-@Slf4j
 public class PostService {
 
     private final PostRepository postRepository;
     private final PostLikeRepository likeRepository;
     private final MemberRepository memberRepository;
     private final TodoRepository todoRepository;
-    private final RedisTemplate<String, Object> redisTemplate;
-
-    private static final String POPULAR_POSTS_KEY = "popularPosts"; // 인기글 캐싱 키
 
     public List<AllPostsDto> getAllPosts(Long memberId, PostType type) {
         List<PostEntity> posts = postRepository.findByType(type, Sort.by(Sort.Direction.DESC, "createdAt"));
@@ -132,36 +124,15 @@ public class PostService {
         postRepository.delete(postEntity);
     }
 
-    // 인기글 갱신 (Redis에 저장)
-    public void updatePopularPosts() {
-        try {
-            List<Long> popularPostIds = postRepository.findTop2ByOrderByViewCountDesc().stream()
-                    .map(PostEntity::getId)
-                    .collect(Collectors.toList());
-
-            redisTemplate.opsForValue().set(POPULAR_POSTS_KEY, popularPostIds, 10, TimeUnit.MINUTES);
-        } catch (Exception e) {
-            log.error("🔥 Redis 저장 중 오류 발생: ", e);
-        }
-    }
-
-    // 10분마다 인기글 갱신
-    @Scheduled(fixedRate = 600000) // 10분마다 실행
-    public void refreshPopularPosts() {
-        updatePopularPosts();
-    }
-
-    // 캐싱된 인기글 가져오기
+    @Transactional(readOnly = true)
     public List<AllPostsDto> getPopularPosts(Long memberId) {
-        List<Long> cachedPostIds = (List<Long>) redisTemplate.opsForValue().get(POPULAR_POSTS_KEY);
-
-        if (cachedPostIds == null || cachedPostIds.isEmpty()) { // Redis에 없으면 갱신
-            updatePopularPosts();
-            cachedPostIds = (List<Long>) redisTemplate.opsForValue().get(POPULAR_POSTS_KEY);
+        List<PostEntity> popularPosts = postRepository.findTop2ByOrderByViewCountDesc();
+        if (popularPosts.isEmpty()) {
+            return List.of();
         }
-        log.info(cachedPostIds.toString());
-        List<PostEntity> popularPosts = postRepository.findByIdIn(cachedPostIds);
-        List<PostLikeEntity> userLikes = likeRepository.findByMemberIdAndPostIdIn(memberId, cachedPostIds);
+
+        List<Long> popularPostIds = popularPosts.stream().map(PostEntity::getId).toList();
+        List<PostLikeEntity> userLikes = likeRepository.findByMemberIdAndPostIdIn(memberId, popularPostIds);
         Set<Long> likedPostIds = userLikes.stream()
                 .map(like -> like.getPost().getId())
                 .collect(Collectors.toSet());
